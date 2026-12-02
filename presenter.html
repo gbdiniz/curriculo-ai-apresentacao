@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Curriculo.ai · Apresentador</title>
+  </head>
+  <body class="presenter">
+    <header class="p-top">
+      <div class="p-clock">
+        <span id="p-elapsed">00:00</span>
+        <span id="p-target"></span>
+      </div>
+      <div class="p-pos"><span id="p-index">—</span></div>
+      <div class="p-actions">
+        <button id="p-prev">‹ Anterior</button>
+        <button id="p-next">Próximo ›</button>
+        <button id="p-reset" title="Zerar cronômetro">Zerar tempo</button>
+      </div>
+    </header>
+    <main class="p-main">
+      <section class="p-now">
+        <p class="p-k">Agora</p>
+        <h1 id="p-title">Aguardando a apresentação…</h1>
+        <div id="p-notes" class="p-notes">Abra a apresentação nesta mesma origem e pressione <kbd>N</kbd>.</div>
+      </section>
+      <aside class="p-side">
+        <p class="p-k">Próximo</p>
+        <h2 id="p-next-title">—</h2>
+        <p class="p-k" style="margin-top:28px">Roteiro</p>
+        <ol id="p-list" class="p-list"></ol>
+      </aside>
+    </main>
+    <script type="module" src="/src/presenter.js"></script>
+  </body>
+</html>
