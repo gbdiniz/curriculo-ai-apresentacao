@@ -4,22 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Curriculo.ai · Apresentação</title>
-    <meta name="description" content="Apresentação 3D do projeto Curriculo.ai — Projeto de Bloco, Instituto Infnet 2026." />
+    <meta name="description" content="Apresentação do projeto Curriculo.ai — Projeto de Bloco, Instituto Infnet 2026." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='5' y='3' width='22' height='26' rx='2' fill='%23f6f4ef' stroke='%231c2430' stroke-width='2'/%3E%3Cpath d='M10 11h12M10 16h12M10 21h7' stroke='%231f4e46' stroke-width='2'/%3E%3C/svg%3E" />
   </head>
   <body>
-    <canvas id="gl" aria-hidden="true"></canvas>
-    <div id="labels" aria-hidden="true"></div>
-    <main id="panels" aria-live="polite"></main>
+    <main id="stage" aria-live="polite"><div id="plane"></div></main>
 
-    <div id="loader">Montando a mesa…</div>
+    <div id="loader">Carregando…</div>
 
     <div id="hud-bar-wrap"><div id="hud-bar"></div></div>
     <footer id="hud">
       <span class="hud-brand">CURRICULO<b>/</b>AI · Projeto de Bloco</span>
       <nav class="hud-controls" aria-label="Navegação">
         <button id="btn-prev" title="Anterior (←)" aria-label="Slide anterior">‹</button>
-        <span id="hud-index">01 / 13</span>
+        <span id="hud-index">01 / 14</span>
         <button id="btn-next" title="Próximo (→)" aria-label="Próximo slide">›</button>
         <span id="hud-label"></span>
         <button id="btn-notes" title="Janela do apresentador (N)">Notas</button>

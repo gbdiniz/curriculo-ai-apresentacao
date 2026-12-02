@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { TextGeometry } from 'three/examples/jsm/geometries/TextGeometry.js';
 import { PALETTE } from './lib/palette.js';
+import { TEAM } from './content.js';
 import { drawnTexture, font, scribbleLines, stampTexture, imageOnPaper, roundRect } from './lib/textures.js';
 import { sheet, box, tray, tube, pin, clip, standee, pen, rubberStamp, decal, stamp, place, solidMat, contactShadow, deg } from './lib/objects.js';
 
@@ -89,95 +91,302 @@ function resumeTexture(w, h, seed = 5) {
   });
 }
 
+
+// Texto 3D (uma malha): geometria no plano XY, extrudada em +Z, linha de base em y = 0.
+// Devolve um grupo-pivô (para animar) com a malha centralizada em X (ou alinhada à esquerda).
+function text3D(str, plex, { size = 1, depth = 0.3, mat, align = 'center', castShadow = true } = {}) {
+  const geo = new TextGeometry(str, {
+    font: plex, size, depth, curveSegments: 8,
+    bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.022, bevelSegments: 2,
+  });
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  geo.translate(align === 'center' ? -(bb.min.x + bb.max.x) / 2 : 0, 0, 0.03);
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = castShadow;
+  m.receiveShadow = true;
+  const pivot = new THREE.Group();
+  pivot.add(m);
+  return pivot;
+}
+
+// Cordão (fita) deitado sobre a mesa, seguindo pontos [x, z].
+function ribbon(pts, { width = 0.3, color = PALETTE.green, y = 0.03 } = {}) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  const N = 60, pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    const p = curve.getPoint(t), d = curve.getTangent(t);
+    const nx = -d.z, nz = d.x, len = Math.hypot(nx, nz) || 1;
+    const lift = y + Math.sin(t * Math.PI) * 0.05;
+    pos.push(p.x + nx / len * width / 2, lift, p.z + nz / len * width / 2, p.x - nx / len * width / 2, lift, p.z - nz / len * width / 2);
+    if (i < N) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.75, side: THREE.DoubleSide }));
+  m.castShadow = true;
+  m.receiveShadow = true;
+  return m;
+}
+
+// Crachá: faixa da marca, foto (ou iniciais), nome, papel e contatos.
+// Se public/<person.photo> existir, a foto substitui as iniciais quando carregar.
+function badgeTexture(person, w, h) {
+  let circle;
+  const tex = drawnTexture(w, h, (ctx, W, H, u) => {
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'alphabetic';
+    // furo da presilha
+    ctx.fillStyle = 'rgba(28,36,48,0.55)';
+    roundRect(ctx, W / 2 - u * 0.32, u * 0.16, u * 0.64, u * 0.16, u * 0.08); ctx.fill();
+    // faixa da marca
+    ctx.fillStyle = PALETTE.green;
+    ctx.fillRect(0, u * 0.5, W, u * 0.72);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = font(u * 0.3, { weight: 700 });
+    ctx.fillText('CURRICULO/AI', W / 2, u * 0.98);
+    // foto / iniciais
+    circle = { x: W / 2, y: u * 2.45, r: u * 0.95 };
+    ctx.fillStyle = PALETTE.greenSoft;
+    ctx.beginPath(); ctx.arc(circle.x, circle.y, circle.r, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = u * 0.05; ctx.strokeStyle = PALETTE.green; ctx.stroke();
+    ctx.fillStyle = PALETTE.green;
+    ctx.font = font(u * 0.78, { weight: 600, mono: false });
+    ctx.fillText(person.initials, W / 2, circle.y + u * 0.28);
+    // nome
+    ctx.fillStyle = PALETTE.ink;
+    ctx.font = font(u * 0.44, { weight: 600, mono: false });
+    ctx.fillText(person.first, W / 2, u * 3.95);
+    ctx.font = font(u * 0.3, { weight: 500, mono: false });
+    ctx.globalAlpha = 0.8;
+    ctx.fillText(person.last, W / 2, u * 4.38);
+    ctx.globalAlpha = 1;
+    // papel
+    ctx.fillStyle = PALETTE.red;
+    ctx.font = font(u * 0.2, { weight: 600 });
+    ctx.fillText(person.role.toUpperCase(), W / 2, u * 4.82);
+    // contatos
+    ctx.strokeStyle = PALETTE.line; ctx.lineWidth = u * 0.02;
+    ctx.beginPath(); ctx.moveTo(u * 0.4, u * 5.02); ctx.lineTo(W - u * 0.4, u * 5.02); ctx.stroke();
+    ctx.fillStyle = PALETTE.ink;
+    ctx.globalAlpha = 0.8;
+    ctx.font = font(u * 0.17, { weight: 500 });
+    ctx.fillText(person.linkedin, W / 2, u * 5.3);
+    ctx.fillText(person.github, W / 2, u * 5.56);
+    ctx.globalAlpha = 1;
+  }, { ppu: 300, bg: PALETTE.card });
+  if (person.photo) {
+    const img = new Image();
+    img.onload = () => {
+      const ctx = tex.image.getContext('2d');
+      const { x, y, r } = circle;
+      const s = Math.max((2 * r) / img.width, (2 * r) / img.height);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.clip();
+      ctx.drawImage(img, x - img.width * s / 2, y - img.height * s / 2, img.width * s, img.height * s);
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.lineWidth = r * 0.055; ctx.strokeStyle = PALETTE.green; ctx.stroke();
+      tex.needsUpdate = true;
+    };
+    img.src = person.photo;
+  }
+  return tex;
+}
+
 // ======================================================================
 const builders = {
-  // 01 ─ Capa: dossiê que se abre, crachás, carimbo.
-  capa() {
+  // 01 ─ Capa: vista de cima a 90°. Nome do projeto em letras 3D deitadas na mesa
+  //      (espessura voltada para a câmera) + o robô do sistema (robo.glb) deitado de costas, só em idle.
+  capa({ font: plex, robot }) {
     const g = new THREE.Group();
-    const wordmark = (color) => stampTexture(['CURRICULO/AI', 'VER.1.0 · INFNET 2026'], { color, wUnits: 4.2, hUnits: 1.5, size: 0.5, seed: 21 });
+    const content = new THREE.Group();
+    g.add(content);
 
-    // dossiê
-    const dossier = new THREE.Group();
-    const back = box({ w: 6, h: 0.06, d: 8, color: PALETTE.kraft });
-    dossier.add(back);
-    const inner = sheet({ w: 5.4, h: 7.4, map: resumeTexture(5.4, 7.4, 9), y: 0.075, shadow: 0.15 });
-    dossier.add(inner);
-    const innerStamp = decal(wordmark(PALETTE.green), 3.4, 1.21, { y: 0.09 });
-    innerStamp.position.set(0.6, 0.09, 2.5);
-    innerStamp.rotation.y = deg(4);
-    dossier.add(innerStamp);
-    // capa articulada na lombada (x = -3)
-    const hinge = new THREE.Group();
-    hinge.position.set(-3, 0.1, 0);
-    const coverMat = new THREE.MeshStandardMaterial({ color: '#d2b78b', roughness: 0.9 });
-    const cover = new THREE.Mesh(new THREE.BoxGeometry(6, 0.04, 8), coverMat);
-    cover.position.x = 3;
-    cover.castShadow = cover.receiveShadow = true;
-    hinge.add(cover);
-    const coverStamp = decal(wordmark(PALETTE.red), 4.2, 1.5, { y: 0.025 });
-    coverStamp.position.set(3, 0.025, -1.2);
-    coverStamp.rotation.y = deg(-3);
-    hinge.add(coverStamp);
-    const tab = sheet({ w: 2.2, h: 0.7, color: '#d2b78b', y: 0.0, shadow: 0 });
-    tab.position.set(4.3, 0, -4.3);
-    hinge.add(tab);
-    dossier.add(hinge);
-    dossier.add(contactShadow(6, 8, 0.45, 0.01, 0.5));
-    hinge.rotation.z = deg(172);
-    place(dossier, 4.6, 0.3, -8);
-    dossier.scale.setScalar(0.82);
-    g.add(dossier);
-
-    // crachás
-    const badge = (name, role, seed) => {
-      const b = sheet({
-        w: 3.2, h: 2, y: 0.02, shadow: 0.35,
-        map: drawnTexture(3.2, 2, (ctx, W, H, u) => {
-          ctx.fillStyle = PALETTE.green;
-          ctx.fillRect(0, 0, W, u * 0.42);
-          ctx.fillStyle = PALETTE.card;
-          ctx.font = font(u * 0.17, { weight: 600 });
-          ctx.textBaseline = 'middle';
-          ctx.fillText('CURRICULO/AI · INFNET 2026', u * 0.18, u * 0.21);
-          ctx.fillStyle = PALETTE.ink;
-          ctx.font = font(u * 0.24, { mono: false, weight: 600 });
-          ctx.fillText(name, u * 0.18, u * 0.85);
-          ctx.font = font(u * 0.15, { weight: 500 });
-          ctx.globalAlpha = 0.7;
-          ctx.fillText(role, u * 0.18, u * 1.2);
-          ctx.globalAlpha = 1;
-          scribbleLines(ctx, u * 0.18, u * 1.5, W * 0.5, u * 0.13, 2, { seed });
-        }, { bg: PALETTE.card }),
+    // ---- título: uma malha por letra; geometria no plano XY extrudada em +Z,
+    //      o grupo gira -90° em X: altura da letra -> -Z (topo da tela), espessura -> +Y (para cima).
+    const TEXT = 'CURRICULO/AI';
+    const size = 1.7, depth = 0.45;
+    const k = size / plex.data.resolution;
+    const inkMat = new THREE.MeshStandardMaterial({ color: PALETTE.ink, roughness: 0.42, metalness: 0.08 });
+    const redMat = new THREE.MeshStandardMaterial({ color: PALETTE.red, roughness: 0.4, metalness: 0.05 });
+    const title = new THREE.Group();
+    title.rotation.x = -Math.PI / 2;
+    const letters = [];
+    let x = 0;
+    for (const ch of TEXT) {
+      const adv = plex.data.glyphs[ch].ha * k;
+      const geo = new TextGeometry(ch, {
+        font: plex, size, depth, curveSegments: 8,
+        bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.025, bevelSegments: 2,
       });
-      return b;
-    };
-    const b1 = place(badge('Gabriel Diniz dos Santos', 'Back-end · .NET 10', 3), 8.0, 4.0, 14);
-    const b2 = place(badge('Gabriel Roese de Carli', 'Back-end · .NET 10', 4), 8.6, -3.4, -9);
-    const st = place(rubberStamp(PALETTE.red), -1.6, -3.4, 25);
-    const p = place(pen(PALETTE.green), 2.0, 4.3, -18);
-    g.add(b1, b2, st, p);
+      geo.translate(-adv / 2, 0, 0.035);
+      const m = new THREE.Mesh(geo, ch === '/' ? redMat : inkMat);
+      m.castShadow = m.receiveShadow = false; // capa sem sombras
+      const pivot = new THREE.Group();
+      pivot.position.x = x + adv / 2;
+      pivot.add(m);
+      title.add(pivot);
+      letters.push(pivot);
+      x += adv;
+    }
+    letters.forEach((l) => { l.position.x -= x / 2; });
+    content.add(title);
 
-    rest(hinge, b1, b2, st, p, dossier);
+    // ---- robô deitado de costas, rosto para a câmera
+    const bot = new THREE.Group();
+    const model = robot.scene;
+    model.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = false; });
+    const lying = new THREE.Group();
+    lying.add(model);
+    lying.rotation.x = -Math.PI / 2; // frente (+Z) -> para cima; cabeça (+Y) -> topo da tela
+    bot.add(lying);
+    let b3 = new THREE.Box3().setFromObject(bot);
+    const s = 4.4 / (b3.max.z - b3.min.z);
+    lying.scale.setScalar(s);
+    b3 = new THREE.Box3().setFromObject(bot);
+    lying.position.y = -b3.min.y + 0.01;
+    content.add(bot);
+
+    // alinha o robô à direita do título, centralizado na altura do texto
+    content.updateMatrixWorld(true);
+    const tb = new THREE.Box3().setFromObject(title);
+    const bb = new THREE.Box3().setFromObject(bot);
+    bot.position.x = tb.max.x + 0.5 - bb.min.x;
+    bot.position.z = (tb.min.z + tb.max.z) / 2 - (bb.min.z + bb.max.z) / 2;
+    bot.rotation.y = deg(-8);
+    // escala a composição para caber no quadro (vista de cima ≈ 16.4 × 9.4) e centraliza na origem
+    content.updateMatrixWorld(true);
+    const all = new THREE.Box3().setFromObject(content);
+    const fit = Math.min(13.6 / (all.max.x - all.min.x), 6.8 / (all.max.z - all.min.z));
+    content.scale.setScalar(fit);
+    content.position.x = -fit * (all.min.x + all.max.x) / 2;
+    content.position.z = -fit * (all.min.z + all.max.z) / 2;
+
+    // só a animação padrão (idle), em loop
+    const mixer = new THREE.AnimationMixer(model);
+    mixer.clipAction(THREE.AnimationClip.findByName(robot.animations, 'idle')).play();
+
+    rest(bot, ...letters);
     return {
       group: g,
       anchor: null,
-      view: { azimuth: -20, elevation: 42, distance: 22, offset: [-1.6, 0.6] },
+      view: { straight: true },
+      update(dt) { mixer.update(dt); },
       enter(tl, at) {
-        drop(tl, dossier, at, { lift: 0.6, spin: -4 });
-        tl.fromTo(hinge.rotation, { z: 0 }, { z: deg(172), duration: 1.6, ease: 'power2.inOut' }, at + 0.7);
-        drop(tl, b1, at + 0.4, { lift: 2 });
-        drop(tl, b2, at + 0.55, { lift: 2, spin: -8 });
-        drop(tl, st, at + 0.3, { lift: 2.4, spin: 20 });
-        drop(tl, p, at + 0.6, { lift: 1.2, spin: 30 });
+        // letras caem sobre a mesa (eixo +Z local do título = para cima no mundo)
+        letters.forEach((l, i) => {
+          tl.fromTo(l.position, { z: 5 }, { z: 0, duration: 0.85, ease: 'bounce.out' }, at + i * 0.07);
+          tl.fromTo(l.rotation, { z: deg((i % 2 ? 1 : -1) * 14) }, { z: 0, duration: 0.85, ease: 'power3.out' }, at + i * 0.07);
+        });
+        drop(tl, bot, at + 0.5, { lift: 3, spin: 10, dur: 1 });
       },
     };
   },
 
-  // 02 ─ Problema × Solução: caixa-preta lacrada vs papel vegetal anotado.
-  problema() {
+  // 02 ─ Quem Somos: dois crachás com cordão sobre a mesa + "Quem somos" em letras 3D deitadas.
+  equipe({ font: plex }) {
     const g = new THREE.Group();
-    const anchor = place(sheet({ w: 10, h: 6, y: 0.02, shadow: 0.38 }), -0.9, 0.3, -1.5);
-    g.add(anchor);
+    const inkMat = new THREE.MeshStandardMaterial({ color: PALETTE.ink, roughness: 0.42, metalness: 0.08 });
+    const title = text3D('Quem somos', plex, { size: 0.95, depth: 0.28, mat: inkMat });
+    title.rotation.x = -Math.PI / 2;
+    title.position.set(0, 0, -3.15);
+    g.add(title);
+
+    const BW = 3.8, BH = 5.8;
+    const badges = TEAM.map((person, i) => {
+      const b = new THREE.Group();
+      b.add(sheet({ w: BW, h: BH, map: badgeTexture(person, BW, BH), y: 0.02, shadow: 0.4 }));
+      // presilha metálica no furo do crachá
+      const clipBar = box({ w: 0.62, h: 0.05, d: 0.3, color: PALETTE.metal, roughness: 0.3, metalness: 0.8 });
+      clipBar.position.set(0, 0.03, -BH / 2 + 0.24);
+      b.add(clipBar);
+      // cordão saindo para trás e para fora
+      const side = i === 0 ? -1 : 1;
+      b.add(ribbon([
+        [0, -BH / 2 + 0.2], [side * 0.5, -BH / 2 - 0.8], [side * 1.6, -BH / 2 - 1.4], [side * 3.2, -BH / 2 - 1.7], [side * 5.2, -BH / 2 - 1.5], [side * 8, -BH / 2 - 1.2],
+      ], { width: 0.34, color: PALETTE.green }));
+      place(b, side * 3.05, 1.35, side * 5);
+      g.add(b);
+      return b;
+    });
+
+    rest(title, ...badges);
+    return {
+      group: g, anchor: null,
+      enter(tl, at) {
+        tl.fromTo(title.position, { y: 2.4 }, { y: 0, duration: 0.9, ease: 'bounce.out' }, at);
+        badges.forEach((b, i) => drop(tl, b, at + 0.25 + i * 0.18, { lift: 2.2, spin: (i ? -1 : 1) * 14, dz: 1 }));
+      },
+    };
+  },
+
+  // 03 ─ O que é o projeto: título em letras 3D em pé no fundo; na frente, a comparação
+  //      numa prancheta apoiada (legível com a câmera baixa) + a caixa-preta lacrada.
+  problema({ font: plex }) {
+    const g = new THREE.Group();
+    // TESTE de legibilidade: letras claras sobre fundo escuro. A luz principal vem de trás,
+    // então um leve emissivo mantém a face frontal das letras clara.
+    const inkMat = new THREE.MeshStandardMaterial({ color: PALETTE.paper, roughness: 0.55, emissive: PALETTE.paper, emissiveIntensity: 0.28 });
+    const redMat = new THREE.MeshStandardMaterial({ color: '#e0574a', roughness: 0.5, emissive: '#e0574a', emissiveIntensity: 0.22 });
+    const size = 1.25, lineGap = size * 1.38, baseY = 0.35;
+
+    // fundo escuro atrás do título: piso + parede (ciclorama simples)
+    const darkMat = new THREE.MeshStandardMaterial({ color: '#1b1f25', roughness: 0.95, metalness: 0 });
+    const backFloor = new THREE.Mesh(new THREE.PlaneGeometry(44, 7), darkMat);
+    backFloor.rotation.x = -Math.PI / 2;
+    backFloor.position.set(0, 0.004, -6.4);
+    backFloor.receiveShadow = true;
+    const backWall = new THREE.Mesh(new THREE.PlaneGeometry(44, 16), darkMat);
+    backWall.position.set(0, 8, -9.9);
+    backWall.receiveShadow = true;
+    g.add(backFloor, backWall);
+    const lines = [
+      [['O', inkMat], ['que', inkMat], ['é', inkMat], ['o', inkMat], ['projeto', inkMat]],
+      [['e', inkMat], ['por', redMat], ['que', redMat], ['ele', inkMat], ['foi', inkMat], ['criado', inkMat]],
+    ];
+    const words = [];
+    const titleZ = -6.2;
+    const adv = plex.data.glyphs.o.ha * (size / plex.data.resolution);
+    lines.forEach((ws, li) => {
+      const chars = ws.reduce((n, [w]) => n + w.length, 0) + ws.length - 1;
+      let x = -chars * adv / 2;
+      ws.forEach(([w, mat]) => {
+        const m = text3D(w, plex, { size, depth: 0.34, mat, align: 'left' });
+        m.children[0].position.y = baseY + (lines.length - 1 - li) * lineGap;
+        m.position.set(x, 0, titleZ);
+        g.add(m);
+        words.push(m);
+        x += (w.length + 1) * adv;
+      });
+    });
+
+    // prancheta apoiada: pivô na borda da frente, inclinada para a câmera
+    const SW = 8, SH = 4.8, tilt = deg(28);
+    const pivot = new THREE.Group();
+    const board = box({ w: SW + 0.4, h: 0.08, d: SH + 0.5, color: PALETTE.board, roughness: 0.8 });
+    board.position.set(0, -0.04, -(SH + 0.5) / 2);
+    const anchor = sheet({ w: SW, h: SH, y: 0.012, shadow: 0 });
+    anchor.position.z = -SH / 2 - 0.1;
+    const bar = box({ w: 2.4, h: 0.14, d: 0.32, color: PALETTE.metal, roughness: 0.3, metalness: 0.85 });
+    bar.position.set(0, 0.02, -SH - 0.32);
+    pivot.add(board, anchor, bar);
+    pivot.rotation.x = tilt;
+    // perna de apoio atrás da prancheta
+    const ty = Math.sin(tilt) * SH * 0.75, tz = -Math.cos(tilt) * SH * 0.75;
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, Math.hypot(ty, 1.6)), solidMat(PALETTE.board, { roughness: 0.8 }));
+    leg.castShadow = leg.receiveShadow = true;
+    leg.position.set(0, ty / 2, tz - 0.8);
+    leg.rotation.x = -Math.atan2(ty, 1.6);
+    const stand = new THREE.Group();
+    const standShadow = contactShadow(SW + 0.4, SH * Math.cos(tilt) + 1.2, 0.3, 0.01, 0.6);
+    standShadow.position.z = -(SH * Math.cos(tilt)) / 2 - 0.3;
+    stand.add(pivot, leg, standShadow);
+    place(stand, -2.3, 5.4, 0);
+    g.add(stand);
 
     const blackBox = new THREE.Group();
     const bb = box({ w: 3.2, h: 1.5, d: 2.6, color: '#25272a', roughness: 0.75 });
@@ -185,41 +394,26 @@ const builders = {
     const tape = box({ w: 3.24, h: 0.02, d: 0.5, color: '#8a6f4a' });
     tape.position.y = 1.51;
     blackBox.add(tape);
-    const q = stamp(['NOTA 4,2', 'SEM EXPLICAÇÃO'], { color: PALETTE.red, w: 2.4, h: 1, y: 1.53, size: 0.42, seed: 5 });
-    q.position.z = 0.55;
+    const q = stamp(['NOTA 4,2', 'SEM EXPLICAÇÃO'], { color: PALETTE.red, w: 2.6, h: 1.1, y: 0, size: 0.42, seed: 5 });
+    q.rotation.x = Math.PI / 2;
+    q.position.set(0, 0.75, 1.31);
     blackBox.add(q);
     blackBox.add(contactShadow(3.2, 2.6, 0.5, 0.01, 0.8));
-    place(blackBox, 6.6, -2.3, 16);
+    place(blackBox, 5.7, 3.4, -14);
     g.add(blackBox);
+    const p = place(pen(PALETTE.red, 2.8), 5.3, 5.8, 12);
+    g.add(p);
 
-    const resume = place(sheet({ w: 3.6, h: 4.8, map: resumeTexture(3.6, 4.8, 12), y: 0.008, shadow: 0.3 }), -6.8, 1.9, 4);
-    const tracing = place(sheet({
-      w: 4, h: 5.2, y: 0.014, shadow: 0.12, transparent: true, opacity: 0.6, color: '#ffffff',
-      map: drawnTexture(4, 5.2, (ctx, W, H, u) => {
-        ctx.strokeStyle = PALETTE.green; ctx.lineWidth = u * 0.04; ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.ellipse(W * 0.32, H * 0.13, W * 0.26, u * 0.22, 0, 0, Math.PI * 2); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(W * 0.1, H * 0.47); ctx.lineTo(W * 0.72, H * 0.47); ctx.stroke();
-        ctx.strokeStyle = PALETTE.red;
-        ctx.beginPath(); ctx.moveTo(W * 0.1, H * 0.7); ctx.lineTo(W * 0.6, H * 0.7); ctx.stroke();
-        ctx.fillStyle = PALETTE.green; ctx.font = font(u * 0.2, { weight: 600 });
-        ctx.fillText('✓ claro', W * 0.62, H * 0.15);
-        ctx.fillText('✓ métrica', W * 0.74, H * 0.48);
-        ctx.fillStyle = PALETTE.red;
-        ctx.fillText('✗ vago', W * 0.64, H * 0.71);
-      }, { transparent: true }),
-    }), -6.5, 2.2, 10);
-    const p = place(pen(PALETTE.red, 2.8), 5.8, 3.4, -28);
-    g.add(resume, tracing, p);
-
-    rest(anchor, blackBox, resume, tracing, p);
+    rest(stand, blackBox, p, ...words);
     return {
-      group: g, anchor: { mesh: anchor.userData.mesh, w: 10, h: 6 },
+      group: g,
+      anchor: { mesh: anchor.userData.mesh, w: SW, h: SH },
+      view: { azimuth: 0, elevation: 28, distance: 26, targetY: 1.2, offset: [0, 0.2] },
       enter(tl, at) {
-        drop(tl, anchor, at, { lift: 0.8, spin: 3 });
-        drop(tl, blackBox, at + 0.25, { lift: 3, spin: -25 });
-        drop(tl, resume, at + 0.35, { dx: -2 });
-        drop(tl, tracing, at + 0.55, { dx: -2.5, spin: 12 });
-        drop(tl, p, at + 0.7, { lift: 1, spin: 40 });
+        // título estático (teste de legibilidade, sem animação)
+        drop(tl, stand, at + 0.35, { lift: 1.2, spin: 4 });
+        drop(tl, blackBox, at + 0.5, { lift: 3, spin: -25 });
+        drop(tl, p, at + 0.75, { lift: 1, spin: 40 });
       },
     };
   },
@@ -851,7 +1045,7 @@ const builders = {
     rest(hinge, tent, laptop, p);
     return {
       group: g, anchor: null,
-      view: { azimuth: -20, elevation: 24, distance: 17, offset: [1.4, 1.2] },
+      view: { azimuth: 0, elevation: 24, distance: 17, offset: [1.4, 1.2] },
       enter(tl, at) {
         drop(tl, laptop, at, { lift: 0.5, spin: -6 });
         tl.fromTo(hinge.rotation, { x: 0 }, { x: deg(-108), duration: 1.4, ease: 'power3.inOut' }, at + 0.6);
@@ -921,7 +1115,7 @@ const builders = {
   },
 };
 
-export function buildScene(id) {
+export function buildScene(id, assets) {
   const b = builders[id];
-  return b ? b() : null;
+  return b ? b(assets) : null;
 }

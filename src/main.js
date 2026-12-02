@@ -7,150 +7,231 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '@fontsource/ibm-plex-mono/latin-500.css';
 import '@fontsource/ibm-plex-mono/latin-600.css';
 import '@fontsource/ibm-plex-mono/latin-700.css';
+import '@fontsource/oswald/latin-600.css';
+import '@fontsource/oswald/latin-700.css';
 import './style.css';
 
-import * as THREE from 'three';
 import { gsap } from 'gsap';
 import { SLIDES } from './content.js';
-import { createWorld, gridPosition, topPose, orbitPose, fitDistance, SCENE_D } from './world.js';
-import { buildScene } from './scenes.js';
-import { mapElementToSheet, projectPoint } from './overlay.js';
 import { createSync } from './sync.js';
+import { loadAssets } from './assets.js';
+import { createCover } from './cover.js';
+import { paperGrainURL } from './lib/grain.js';
+import { icon } from './icons.js';
+import { SURGIR, surgir, esconder, reduceMotion } from './lib/surgir.js';
+import { createIntro } from './intros/index.js';
 
-const PANEL_W = 1000;
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-const TRAVEL = reduceMotion ? 0.7 : 1.9;
+// ---------- plano 2D ----------
+// Cada slide é uma região de 1600 × 900 (unidades de design) num único "papel" contínuo.
+// A câmera é { x, y } (centro, em unidades do plano) + zoom z (1 = slide preenche a janela).
+const DW = 1600, DH = 900;
+const STEP_X = DW + 560, STEP_Y = DH + 460;
+const COLS = 5;
+const GRAIN = 320;
+const TRAVEL = reduceMotion ? 0.6 : 1.7;
+// Efeitos 3D dos slides (CSS): inclinação máxima pelo mouse e giro na chegada/saída, em graus.
+const TILT = { x: 4.5, y: 3 };
+const SWING = { x: 22, y: 14 };
+const PERSP = 2200;
+
+function cellOf(i) {
+  const row = Math.floor(i / COLS);
+  const c = i % COLS;
+  const col = row % 2 === 0 ? c : COLS - 1 - c; // serpentina
+  return { x: col * STEP_X, y: row * STEP_Y };
+}
 
 async function loadFonts() {
-  const specs = ['500 16px "IBM Plex Mono"', '600 16px "IBM Plex Mono"', '700 16px "IBM Plex Mono"', '500 16px "IBM Plex Sans"', '600 16px "IBM Plex Sans"'];
+  const specs = ['500 16px "IBM Plex Mono"', '600 16px "IBM Plex Mono"', '700 16px "IBM Plex Mono"', '400 16px "IBM Plex Sans"', '600 16px "IBM Plex Sans"', '600 16px Oswald', '700 16px Oswald'];
   await Promise.all(specs.map((s) => document.fonts.load(s)));
 }
 
+// Quadro de imagem: tenta public/<data-src>(.jpg|.png|.webp); se existir, substitui o tracejado.
+function loadMedia(el) {
+  const src = el.dataset.src;
+  if (!src) return;
+  const candidates = /\.\w+$/.test(src) ? [src] : ['.jpg', '.png', '.webp'].map((ext) => src + ext);
+  const tryNext = () => {
+    const url = candidates.shift();
+    if (!url) return;
+    const img = new Image();
+    img.onload = () => {
+      img.alt = el.querySelector('figcaption')?.textContent ?? '';
+      el.appendChild(img);
+      el.classList.add('has-img');
+    };
+    img.onerror = tryNext;
+    img.src = url;
+  };
+  tryNext();
+}
+
 async function boot() {
-  await loadFonts();
-  const canvas = document.getElementById('gl');
-  const world = createWorld(canvas);
-  const { camera, scene } = world;
+  const [, assets] = await Promise.all([loadFonts(), loadAssets()]);
+  const stage = document.getElementById('stage');
+  const plane = document.getElementById('plane');
+  stage.style.backgroundImage = `url(${paperGrainURL(GRAIN)})`;
 
-  // ---------- cenas na mesa ----------
+  // ---------- slides no plano ----------
+  let flip = false;
   const entries = SLIDES.map((slide, i) => {
-    const built = slide.view === 'overview' ? null : buildScene(slide.id);
-    const center = gridPosition(i);
-    if (built) {
-      built.group.position.copy(center);
-      scene.add(built.group);
-    }
-    return { slide, built, center };
-  });
-  scene.updateMatrixWorld(true);
-
-  const gridCenter = entries.filter((e) => e.built).reduce((a, e) => a.add(e.center), new THREE.Vector3()).divideScalar(entries.filter((e) => e.built).length);
-
-  // ---------- painéis HTML ----------
-  const panelsRoot = document.getElementById('panels');
-  const labelsRoot = document.getElementById('labels');
-  entries.forEach((e, i) => {
-    const el = document.createElement('div');
-    if (e.slide.view === 'top' && e.built?.anchor) {
-      const { w, h } = e.built.anchor;
-      el.className = 'panel panel--sheet';
-      el.style.width = PANEL_W + 'px';
-      el.style.height = Math.round(PANEL_W * h / w) + 'px';
-    } else {
-      el.className = 'panel panel--free';
-    }
-    el.innerHTML = e.slide.html;
+    const pos = cellOf(i);
+    const el = document.createElement('section');
+    el.className = `slide slide--${slide.kind ?? 'content'}`;
     el.dataset.index = i;
-    panelsRoot.appendChild(el);
-    e.el = el;
-
-    if (e.built) {
-      const lab = document.createElement('div');
-      lab.className = 'scene-label';
-      lab.innerHTML = `<span>${String(i + 1).padStart(2, '0')}</span>${e.slide.label}`;
-      labelsRoot.appendChild(lab);
-      e.label = lab;
+    el.style.left = pos.x + 'px';
+    el.style.top = pos.y + 'px';
+    el.setAttribute('aria-label', slide.label);
+    const deco = slide.icons?.length
+      ? `<div class="deco">${slide.icons.slice(0, 3).map((n, k) => icon(n, `ico ico--${k}`)).join('')}</div>`
+      : '';
+    if (!slide.kind) {
+      // texto + quadro de imagem, alternando o lado
+      if (/page--split/.test(slide.html)) el.classList.add('slide--wide');
+      if (flip) el.classList.add('is-flip');
+      flip = !flip;
+      el.innerHTML = `
+        <div class="slide__text">${deco}${slide.html}</div>
+        <figure class="media" data-src="images/${slide.id}"><figcaption>imagem · ${slide.media ?? slide.label}</figcaption></figure>`;
+    } else {
+      el.innerHTML = slide.html ? `<div class="slide__text">${deco}${slide.html}</div>` : '';
     }
+    plane.appendChild(el);
+    el.querySelectorAll('.media').forEach(loadMedia);
+    // só o que está visível entra na cascata (ex.: a fileira de ícones está oculta via CSS)
+    const targets = [...el.querySelectorAll(SURGIR)].filter((t) => t.getClientRects().length > 0);
+    targets.forEach((t) => t.setAttribute('data-surgir', ''));
+    const entry = { slide, el, targets, cx: pos.x + DW / 2, cy: pos.y + DH / 2, rot: { rx: 0, ry: 0 } };
+    entry.intro = createIntro(entry, { DW, DH }); // entrada própria do slide (src/intros/)
+    entry.intro?.reset();
+    return entry;
   });
 
-  // ---------- poses ----------
-  function poseFor(i) {
-    const e = entries[i];
-    if (e.slide.view === 'top') return topPose(camera, e.center);
-    if (e.slide.view === 'three4') return orbitPose(e.center, e.built.view);
-    const d = fitDistance(camera, 100, 62);
-    return orbitPose(gridCenter, { azimuth: 0, elevation: 62, distance: d * 1.38, offset: [-24, 5] });
+  const coverEntry = entries.find((e) => e.slide.kind === 'cover');
+  const cover = coverEntry ? createCover(coverEntry.el, assets, { DW, DH }) : null;
+
+  // ---------- câmera ----------
+  const cam = { x: entries[0].cx, y: entries[0].cy, z: 1 };
+  let fit = 1;
+  function measure() {
+    fit = Math.min(window.innerWidth / DW, window.innerHeight / DH);
+    const ratio = Math.min(2.5, (window.devicePixelRatio || 1) * fit);
+    cover?.setPixelRatio(ratio);
+    entries.forEach((e) => e.intro?.setPixelRatio?.(ratio));
+  }
+  measure();
+
+  function applyCamera() {
+    const s = fit * cam.z;
+    const tx = window.innerWidth / 2 - cam.x * s;
+    const ty = window.innerHeight / 2 - cam.y * s;
+    plane.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    // o grão do papel acompanha o plano (dá a sensação de deslocamento)
+    stage.style.backgroundSize = `${GRAIN * s}px ${GRAIN * s}px`;
+    stage.style.backgroundPosition = `${tx}px ${ty}px`;
   }
 
-  const cam = { pos: new THREE.Vector3(), target: new THREE.Vector3() };
-  const mouse = { x: 0, y: 0, sx: 0, sy: 0 };
   let current = -1;
   let tl = null;
   let traveling = false;
-  let overviewMix = 0;
+  const mouse = { x: 0, y: 0 };
+
+  // ---------- 3D dos slides ----------
+  // giro = e.rot (chegada/saída, via GSAP) + tilt (mouse, suavizado, só no slide atual)
+  const tilt = { rx: 0, ry: 0 };
+  let leaving = null;
+  function render3d(e, mrx = 0, mry = 0) {
+    if (!e || e.slide.kind === 'cover') return;
+    const rx = e.rot.rx + mrx, ry = e.rot.ry + mry;
+    e.el.style.transform = `perspective(${PERSP}px) rotateX(${rx.toFixed(3)}deg) rotateY(${ry.toFixed(3)}deg)`;
+    // luz vem do alto à esquerda; o giro desloca a extrusão dos títulos e as sombras
+    e.el.style.setProperty('--lx', (1 - ry * 0.09).toFixed(3));
+    e.el.style.setProperty('--ly', (1.2 + rx * 0.09).toFixed(3));
+  }
+  function rest3d(e) {
+    if (!e) return;
+    gsap.killTweensOf(e.rot);
+    e.rot.rx = 0; e.rot.ry = 0;
+    render3d(e);
+  }
 
   const hudIndex = document.getElementById('hud-index');
   const hudLabel = document.getElementById('hud-label');
   const hudBar = document.getElementById('hud-bar');
 
-  function showPanel(i, show) {
-    const el = entries[i]?.el;
-    if (!el) return;
-    gsap.killTweensOf(el);
-    if (show) {
-      el.classList.add('is-active');
-      gsap.fromTo(el, { opacity: 0 }, { opacity: 1, duration: reduceMotion ? 0.2 : 0.7, ease: 'power2.out' });
-    } else {
-      gsap.to(el, { opacity: 0, duration: 0.25, onComplete: () => el.classList.remove('is-active') });
-    }
-  }
-
   function goTo(i, { instant = false, broadcast = true } = {}) {
     i = Math.max(0, Math.min(SLIDES.length - 1, i));
     if (i === current && !instant) return;
-    const prev = current;
+    const prev = entries[current];
     current = i;
-    if (prev >= 0) showPanel(prev, false);
     if (tl) tl.kill();
-
-    const from = { pos: cam.pos.clone(), target: cam.target.clone() };
-    const to = poseFor(i);
     const e = entries[i];
-    const toOverview = e.slide.view === 'overview';
+    entries.forEach((x) => x.el.classList.toggle('is-current', x === e));
 
-    tl = gsap.timeline();
-    traveling = true;
-    let arrive = 0.05;
-    if (instant) {
-      cam.pos.copy(to.pos);
-      cam.target.copy(to.target);
+    const from = { ...cam };
+    const dx = (e.cx - from.x) / STEP_X, dy = (e.cy - from.y) / STEP_Y;
+    const sx = Math.sign(Math.round(dx * 100)), sy = Math.sign(Math.round(dy * 100));
+    const dist = Math.hypot(dx, dy);
+    const dur = instant || dist < 1e-3 ? 0 : Math.min(TRAVEL * 1.5, TRAVEL * (0.75 + dist * 0.18));
+    // afasta (zoom out) no meio do caminho e aproxima na chegada
+    const dip = Math.min(0.62, 0.42 + dist * 0.06);
+    traveling = dur > 0;
+    plane.classList.toggle('is-moving', traveling);
+    const prox = { p: 0 };
+    tl = gsap.timeline({
+      onComplete: () => {
+        traveling = false;
+        plane.classList.remove('is-moving');
+        rest3d(leaving);
+        leaving = null;
+        // o slide que ficou para trás volta ao estado inicial (a entrada se repete ao voltar)
+        entries.forEach((x) => {
+          if (x === e) return;
+          if (x.intro) x.intro.reset();
+          else if (x.targets.length) esconder(x.targets);
+        });
+      },
+    });
+    tl.to(prox, {
+      p: 1, duration: dur, ease: 'power2.inOut',
+      onUpdate: () => {
+        const p = prox.p;
+        cam.x = from.x + (e.cx - from.x) * p;
+        cam.y = from.y + (e.cy - from.y) * p;
+        cam.z = from.z + (1 - from.z) * p - Math.sin(Math.PI * p) * dip;
+        applyCamera();
+      },
+    });
+    if (e.slide.kind === 'cover' && cover) tl.call(() => cover.enter(gsap), null, Math.max(0, dur - 0.5));
+
+    // giro 3D: o slide anterior vira para longe; o novo chega virado e se endireita ao pousar
+    if (leaving && leaving !== e) rest3d(leaving);
+    leaving = null;
+    if (dur > 0 && !reduceMotion && prev !== e) {
+      if (prev) {
+        leaving = prev;
+        gsap.killTweensOf(prev.rot);
+        gsap.to(prev.rot, { rx: -sy * SWING.y, ry: sx * SWING.x, duration: dur * 0.55, ease: 'power2.in' });
+      }
+      gsap.killTweensOf(e.rot);
+      e.rot.rx = sy * SWING.y; e.rot.ry = -sx * SWING.x;
+      render3d(e);
+      tl.to(e.rot, { rx: 0, ry: 0, duration: 1.3, ease: 'power3.out' }, Math.max(0, dur - 0.6));
     } else {
-      const dist = from.target.distanceTo(to.target);
-      const lift = Math.min(9, dist * 0.22);
-      const dur = Math.min(TRAVEL * 1.4, TRAVEL * (0.6 + dist / 40));
-      const prox = { p: 0 };
-      tl.to(prox, {
-        p: 1, duration: dur, ease: 'power2.inOut',
-        onUpdate: () => {
-          const p = prox.p;
-          cam.pos.lerpVectors(from.pos, to.pos, p);
-          cam.pos.y += Math.sin(Math.PI * p) * lift;
-          cam.target.lerpVectors(from.target, to.target, p);
-        },
-      }, 0);
-      if (e.built) e.built.enter(tl, dur * 0.42);
-      arrive = Math.max(0.05, dur - 0.15);
+      rest3d(e);
     }
-    if (instant && e.built) e.built.enter(tl, 0.1);
-    gsap.to({ v: overviewMix }, { v: toOverview ? 1 : 0, duration: 0.8, delay: instant ? 0 : TRAVEL * 0.5, onUpdate() { overviewMix = this.targets()[0].v; } });
-
-    tl.call(() => { traveling = false; showPanel(i, true); }, null, arrive);
-    world.markShadowDirty((tl.duration() || 1) + 3.2);
+    if (e.intro && prev !== e) {
+      e.intro.reset();
+      tl.call(() => e.intro.play(), null, Math.max(0, dur - 0.35));
+    } else if (e.targets.length && prev !== e) {
+      esconder(e.targets);
+      tl.call(() => surgir(e.targets), null, Math.max(0, dur - 0.35));
+    }
 
     hudIndex.textContent = `${String(i + 1).padStart(2, '0')} / ${String(SLIDES.length).padStart(2, '0')}`;
     hudLabel.textContent = e.slide.label;
     hudBar.style.transform = `scaleX(${(i + 1) / SLIDES.length})`;
-    document.body.dataset.view = e.slide.view;
+    document.body.dataset.slide = e.slide.id;
     history.replaceState(null, '', `#/${i + 1}`);
     if (broadcast) sync.sendState(i);
   }
@@ -197,6 +278,7 @@ async function boot() {
     touchX = null;
   });
 
+  let idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500);
   window.addEventListener('pointermove', (ev) => {
     mouse.x = (ev.clientX / window.innerWidth) * 2 - 1;
     mouse.y = (ev.clientY / window.innerHeight) * 2 - 1;
@@ -204,7 +286,6 @@ async function boot() {
     clearTimeout(idleTimer);
     idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500);
   });
-  let idleTimer = setTimeout(() => document.body.classList.add('idle'), 2500);
 
   document.getElementById('btn-prev').addEventListener('click', () => goTo(current - 1));
   document.getElementById('btn-next').addEventListener('click', () => goTo(current + 1));
@@ -219,30 +300,40 @@ async function boot() {
     window.open('presenter.html', 'curriculo-ai-presenter', 'width=1100,height=720');
   }
 
-  window.addEventListener('resize', () => {
-    world.resize();
-    // reenquadra a pose atual sem animação de viagem
-    if (!traveling && current >= 0) {
-      const p = poseFor(current);
-      cam.pos.copy(p.pos);
-      cam.target.copy(p.target);
-    }
-  });
+  window.addEventListener('resize', () => { measure(); applyCamera(); });
 
-  // ---------- loop ----------
-  const right = new THREE.Vector3();
-  const up = new THREE.Vector3();
-  const lookAt = new THREE.Vector3();
-  const tmp = new THREE.Vector3();
+  // ---------- loop (só a capa 3D precisa de quadros contínuos) ----------
   let last = performance.now();
-  let t = 0;
-  let lastRaf = performance.now();
+  let lastRaf = last;
+  function coverVisible() {
+    if (!coverEntry) return false;
+    const s = fit * cam.z;
+    return Math.abs(coverEntry.cx - cam.x) * s < window.innerWidth / 2 + DW * s / 2
+      && Math.abs(coverEntry.cy - cam.y) * s < window.innerHeight / 2 + DH * s / 2;
+  }
+  function tick(now) {
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
+    if (cover && coverVisible()) cover.update(dt, mouse);
+    // inclinação pelo mouse no slide atual; parado (idle) volta a ficar reto
+    const cur = entries[current];
+    if (cur && cur.slide.kind !== 'cover') {
+      const still = reduceMotion || document.body.classList.contains('idle');
+      const trx = still ? 0 : mouse.y * TILT.y;
+      const try_ = still ? 0 : -mouse.x * TILT.x;
+      const k = Math.min(1, dt * 4);
+      tilt.rx += (trx - tilt.rx) * k;
+      tilt.ry += (try_ - tilt.ry) * k;
+      render3d(cur, tilt.rx, tilt.ry);
+    }
+    render3d(leaving);
+  }
   function frame(now) {
     lastRaf = performance.now();
     tick(now);
     requestAnimationFrame(frame);
   }
-  // Só em desenvolvimento: se o navegador congelar o rAF (aba em segundo plano / pré-visualização),
+  // Só em desenvolvimento: se o navegador congelar o rAF (pré-visualização / aba oculta),
   // um timer conduz GSAP e o render para permitir inspeção.
   if (import.meta.env.DEV) {
     setInterval(() => {
@@ -251,65 +342,21 @@ async function boot() {
       tick(performance.now());
     }, 40);
   }
-  function tick(now) {
-    const dt = Math.min(0.1, (now - last) / 1000);
-    last = now;
-    t += dt;
-    mouse.sx += (mouse.x - mouse.sx) * Math.min(1, dt * 2.5);
-    mouse.sy += (mouse.y - mouse.sy) * Math.min(1, dt * 2.5);
-
-    // paralaxe sutil + respiração
-    camera.position.copy(cam.pos);
-    camera.lookAt(cam.target);
-    camera.updateMatrixWorld();
-    right.setFromMatrixColumn(camera.matrixWorld, 0);
-    up.setFromMatrixColumn(camera.matrixWorld, 1);
-    const amp = reduceMotion ? 0 : (current >= 0 && SLIDES[current].view === 'top' ? 0.16 : 0.45);
-    camera.position.addScaledVector(right, mouse.sx * amp + Math.sin(t * 0.35) * amp * 0.25);
-    camera.position.addScaledVector(up, -mouse.sy * amp * 0.6 + Math.cos(t * 0.27) * amp * 0.2);
-    lookAt.copy(cam.target);
-    camera.lookAt(lookAt);
-    camera.updateMatrixWorld();
-
-    world.focusLight(cam.target, 18 + overviewMix * 44);
-    scene.fog.near = 70 + overviewMix * 60;
-    scene.fog.far = 190 + overviewMix * 120;
-    world.render(dt);
-
-    // texto impresso acompanha a folha
-    if (current >= 0) {
-      const e = entries[current];
-      if (e.el.classList.contains('is-active') && e.slide.view === 'top' && e.built?.anchor) {
-        const { mesh, w, h } = e.built.anchor;
-        mapElementToSheet(e.el, PANEL_W, parseFloat(e.el.style.height), mesh, w, h, camera);
-      }
-    }
-    // etiquetas da visão geral
-    labelsRoot.style.opacity = overviewMix.toFixed(3);
-    if (overviewMix > 0.01) {
-      for (const e of entries) {
-        if (!e.label) continue;
-        tmp.copy(e.center).add(new THREE.Vector3(0, 0, -SCENE_D / 2 - 0.6));
-        const p = projectPoint(tmp, camera);
-        e.label.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
-      }
-    }
-  }
 
   // ---------- início ----------
   const fromHash = Number((location.hash.match(/#\/(\d+)/) || [])[1]) - 1;
   const start = Number.isFinite(fromHash) && fromHash >= 0 ? fromHash : 0;
-  // começa no alto, sobre a mesa, e "pousa" na primeira cena
-  const intro = poseFor(start);
-  cam.target.copy(intro.target);
-  cam.pos.copy(intro.target).add(new THREE.Vector3(0, 60, 30));
+  cam.x = entries[start].cx; cam.y = entries[start].cy;
   requestAnimationFrame(frame);
-  if (import.meta.env.DEV) window.__app = { entries, goTo, cam, camera, world };
+  if (import.meta.env.DEV) window.__app = { entries, goTo, cam, cover, applyCamera, tilt, mouse };
   document.body.classList.add('ready');
   goTo(start);
+  // primeiro pouso: começa afastado sobre o papel e aproxima do slide inicial
+  const z = { v: 0.55 };
+  gsap.to(z, { v: 1, duration: reduceMotion ? 0.3 : 1.3, ease: 'power3.out', onUpdate: () => { cam.z = z.v; applyCamera(); } });
 }
 
 boot().catch((err) => {
   console.error(err);
-  document.getElementById('loader').textContent = 'Erro ao montar a mesa: ' + err.message;
+  document.getElementById('loader').textContent = 'Erro ao carregar: ' + err.message;
 });

@@ -1,42 +1,95 @@
 import { CONFIG } from './config.js';
+import { icon } from './icons.js';
 
 // Cada slide:
 //  id     -> chave da cena em scenes.js
-//  label  -> nome curto (apresentador / linha do tempo)
-//  view   -> 'top' (vista de cima, texto impresso na folha-âncora) | 'three4' (perspectiva, texto livre) | 'overview'
-//  html   -> conteúdo impresso na folha-âncora (top) ou camada livre (three4/overview)
+//  label  -> título do slide (HUD / apresentador)
+//  kind   -> (opcional) 'cover' (capa 3D) | 'team' (Quem Somos) | 'end' (conclusão, sem imagem)
+//  icons  -> até 3 ícones decorativos (nomes Lucide, ver src/icons.js)
+//  media  -> (opcional) legenda do quadro de imagem; o arquivo é public/images/<id>.jpg|png|webp
+//  intro  -> (opcional) entrada própria do slide: { type: 'icones3d' | 'portas', ... } (ver src/intros/);
+//            sem intro, os textos entram só com a cascata "surgir"
+//  html   -> texto do slide (plano 2D); o quadro de imagem alterna de lado a cada slide
 //  notes  -> roteiro "Falar" (janela do apresentador)
 //
-// Números: apenas os verificáveis no git (commit b30178d para testes; HEAD para endpoints).
+// Números: conferidos no repositório D:\Projetos\C#\Curriculo.ai (branch main): endpoints e rubrica no código;
+// testes em docs/quality/FINAL-TEST-RESULTS.md (2026-11-27), pois a pasta tests/ não está mais no repositório.
+
+// Integrantes (slide "Quem Somos"). Foto: coloque o arquivo em public/team/ com o nome indicado;
+// enquanto ele não existir, o crachá mostra as iniciais.
+export const TEAM = [
+  {
+    first: 'Gabriel Diniz', last: 'dos Santos', initials: 'GD',
+    role: 'Desenvolvedor full-stack',
+    linkedin: 'linkedin.com/in/…', github: 'github.com/…',
+    photo: 'team/gabriel-diniz.png',
+  },
+  {
+    first: 'Gabriel Roese', last: 'de Carli', initials: 'GR',
+    role: 'Desenvolvedor full-stack',
+    linkedin: 'linkedin.com/in/…', github: 'github.com/…',
+    photo: 'team/gabriel-de-carli.png',
+  },
+];
 
 export const SLIDES = [
   {
     id: 'capa',
     label: 'Capa',
-    view: 'three4',
-    html: `
-      <div class="free free--capa">
-        <p class="k">Projeto de Bloco · Desenvolvimento Back-End</p>
-        <h1 class="wordmark">CURRICULO<span>/</span>AI</h1>
-        <p class="lead">Diagnóstico explicável e avaliação de perfis profissionais via back-end .NET 10</p>
-        <p class="byline">Gabriel Diniz dos Santos · Gabriel Roese de Carli</p>
-        <p class="k">Instituto Infnet · 2026</p>
-      </div>`,
+    kind: 'cover',
+    // Capa: título em letras 3D + cabeça do robô (src/cover.js), sem texto HTML.
+    html: '',
     notes: `Boa noite, professor Orlando. Hoje apresentamos o projeto Curriculo.ai.
 
-Ao longo de todo este semestre desenvolvemos o projeto de ponta a ponta: da engenharia de requisitos no TP1, passando pela modelagem estática e dinâmica da UML nos TPs 2, 3 e 4, até a consolidação de uma API REST completa em C# .NET com persistência relacional e suíte de testes automatizados.
+Ao longo de todo este semestre desenvolvemos o projeto de ponta a ponta: da engenharia de requisitos no TP1, passando pela modelagem estática e dinâmica da UML nos TPs 2, 3 e 4, até a consolidação de uma aplicação full-stack em C# .NET 10, com Razor Pages, API REST, persistência relacional e suíte de testes automatizados.
 
 Vamos apresentar o problema, como o sistema foi projetado e construído, demonstrar o software rodando e detalhar a arquitetura de back-end.`,
   },
   {
-    id: 'problema',
-    label: 'Problema × Solução',
-    view: 'top',
+    id: 'equipe',
+    label: 'Quem Somos',
+    icons: ['users', 'graduation-cap', 'code-xml'],
+    kind: 'team',
     html: `
-      <div class="page page--split">
+      <div class="team">
+        <h2>Quem <em class="hl">somos</em></h2>
+        <div class="team__people">
+          ${TEAM.map((p) => `
+          <article class="person">
+            <figure class="media media--photo" data-src="${p.photo}"><figcaption>foto · ${p.first}</figcaption></figure>
+            <div>
+              <h3>${p.first} <span>${p.last}</span></h3>
+              <p class="role">${p.role}</p>
+              <p class="links">
+                <span>${icon('linkedin', 'ico ico--link')}${p.linkedin}</span>
+                <span>${icon('github', 'ico ico--link')}${p.github}</span>
+              </p>
+            </div>
+          </article>`).join('')}
+        </div>
+      </div>`,
+    notes: `Antes de entrar no projeto, quem somos nós.
+
+Somos Gabriel Diniz dos Santos e Gabriel Roese de Carli, e atuamos os dois como desenvolvedores full-stack: dividimos requisitos, modelagem, back-end, integração com IA e testes ao longo do semestre.`,
+  },
+  {
+    id: 'problema',
+    label: 'O que é o projeto e por que ele foi criado',
+    icons: ['eye-off', 'scan-search', 'lightbulb'],
+    // entrada: um ícone 3D de problema e outro de solução giram, voam até os títulos das colunas e esmaecem
+    intro: {
+      type: 'icones3d',
+      icons: [
+        { name: 'triangle-alert', color: 'red' },
+        { name: 'lightbulb', color: 'green' },
+      ],
+    },
+    html: `
+      <div class="page page--stack">
+        <h2 class="page-h">O que é o <em class="hl">projeto</em> e por que ele foi criado</h2>
+        <div class="page--split">
         <section>
-          <p class="k ink-red">Problema</p>
-          <h2>Caixa-preta</h2>
+          <h3 class="split-title ink-red">Problema</h3>
           <ul>
             <li>Triagens de currículo opacas, sem critérios claros.</li>
             <li>Ferramentas de scraping que exigem credenciais de redes sociais.</li>
@@ -44,14 +97,14 @@ Vamos apresentar o problema, como o sistema foi projetado e construído, demonst
           </ul>
         </section>
         <section>
-          <p class="k ink-green">Solução</p>
-          <h2>Transparente</h2>
+          <h3 class="split-title ink-green">Solução</h3>
           <ul>
             <li>Avaliação baseada em <b>texto colado</b>: sem login em plataformas de terceiros.</li>
             <li>Diagnóstico explicável em <b>6 dimensões</b> com score determinístico.</li>
             <li>Privacidade preservada e boas práticas de dados.</li>
           </ul>
         </section>
+        </div>
       </div>`,
     notes: `Identificamos que muitos profissionais em início de carreira enfrentam processos seletivos sem entender onde seus currículos falham.
 
@@ -62,11 +115,10 @@ O Curriculo.ai resolve isso: o usuário simplesmente cola o texto do seu perfil 
   {
     id: 'tp1',
     label: 'TP1 · Requisitos',
-    view: 'top',
+    icons: ['clipboard-list', 'list-checks', 'target'],
     html: `
       <div class="page">
-        <p class="k">TP1 · RUP / Iniciação</p>
-        <h2>Escopo antes do código</h2>
+        <h2><em class="hl">Escopo</em> antes do código</h2>
         <div class="cols">
           <div>
             <p class="sub">Requisitos funcionais</p>
@@ -95,11 +147,10 @@ Esse levantamento foi a nossa âncora: o sistema deveria permitir cadastrar o pe
   {
     id: 'tp2',
     label: 'TP2 · Casos de uso',
-    view: 'top',
+    icons: ['users', 'workflow', 'network'],
     html: `
       <div class="page">
-        <p class="k">TP2 · Casos de uso</p>
-        <h2>Quem faz o quê</h2>
+        <h2>Quem <em class="hl">faz o quê</em></h2>
         <ul>
           <li><b>Atores:</b> <code>Usuário</code> (primário, humano) e <code>Motor de Análise</code> (secundário, sistema).</li>
           <li><b>Casos requeridos:</b> <code>UC01</code> Cadastrar · <code>UC03/04</code> Perfil · <code>UC05</code> Analisar · <code>UC07</code> Histórico · <code>UC08</code> Evolução.</li>
@@ -115,11 +166,10 @@ Modelamos os 8 casos de uso requeridos, de UC01 a UC08, destacando que a "Nova A
   {
     id: 'tp3',
     label: 'TP3 · Classes',
-    view: 'top',
+    icons: ['boxes', 'diamond', 'file-spreadsheet'],
     html: `
       <div class="page">
-        <p class="k">TP3 · Elaboração</p>
-        <h2>12 classes, composição forte</h2>
+        <h2>12 <em class="hl">classes</em>, composição forte</h2>
         <ul>
           <li><code>Usuario</code>, <code>PerfilProfissional</code>, <code>Experiencia</code>, <code>Formacao</code>, <code>Analise</code>, <code>CategoriaScore</code>, <code>ItemDiagnostico</code>…</li>
           <li><b>Losango preto:</b> o Perfil compõe suas seções; a Análise compõe suas categorias.</li>
@@ -135,11 +185,10 @@ Para atender à diretriz prática do TP3, implementamos o primeiro software func
   {
     id: 'tp4',
     label: 'TP4 · Mudanças',
-    view: 'top',
+    icons: ['history', 'snowflake', 'list-todo'],
     html: `
       <div class="page">
-        <p class="k">TP4 · Construção</p>
-        <h2>Mudanças reais do cliente</h2>
+        <h2><em class="hl">Mudanças</em> reais do cliente</h2>
         <ul>
           <li><code>CR-01</code> (RF12) · <b>Snapshot imutável</b> do objetivo profissional, congelado na data da análise.</li>
           <li><code>CR-02</code> (RF13 / UC15) · Acompanhamento de indicações:
@@ -159,24 +208,23 @@ Modelamos isso dinamicamente com diagramas de sequência e comunicação, mostra
   },
   {
     id: 'arquitetura',
-    label: 'Arquitetura & banco',
-    view: 'top',
+    label: 'Como o sistema realmente funciona?',
+    icons: ['layers', 'server', 'database'],
     html: `
       <div class="page">
-        <p class="k">Back-end .NET 10</p>
-        <h2>Arquitetura em camadas</h2>
+        <h2>Como o sistema realmente <em class="hl">funciona</em>?</h2>
         <ol class="layers">
-          <li><span>Apresentação</span><div>SPA em JS servida pelo ASP.NET Core</div></li>
-          <li><span>Controle</span><div>API REST · <b>20 endpoints</b> · contrato OpenAPI</div></li>
-          <li><span>Domínio</span><div><code>EvaluationService</code> <code>HistoryService</code> <code>ScoreAggregator</code></div></li>
-          <li><span>Persistência</span><div>EF Core code-first + SQLite (WAL)</div></li>
+          <li><span>Apresentação</span><div>Razor Pages + ViewComponents · Identity com cookie</div></li>
+          <li><span>Controle</span><div>API REST · <b>20 endpoints</b> · OpenAPI · rate limit</div></li>
+          <li><span>Domínio</span><div><code>AnaliseService</code> <code>EvaluationService</code> <code>ScoreAggregator</code></div></li>
+          <li><span>Persistência</span><div>EF Core code-first + SQLite (WAL) · 5 migrações</div></li>
         </ol>
         <p class="sub">Relações-chave</p>
         <p class="mono-line"><code>User 1:1 Profile</code> · <code>Profile 1:N Analyses</code> (cascade) · <code>Analysis 1:N DimensionScores</code> (chave única AnalysisId + Code)</p>
       </div>`,
     notes: `Para o fechamento do bloco, consolidamos uma arquitetura limpa em .NET 10.
 
-A API é desacoplada: os Controllers recebem as requisições HTTP REST, validam DTOs e delegam para os Serviços de Domínio. São 20 endpoints, com contrato OpenAPI.
+A interface é feita em Razor Pages, servidas pelo próprio ASP.NET Core, com autenticação por cookie via Identity. Ao lado delas, uma API REST com 20 endpoints e contrato OpenAPI: os Controllers validam DTOs e delegam para os Serviços de Domínio, os mesmos usados pelas páginas.
 
 O banco de dados evoluiu do CSV do TP3 para um banco relacional SQLite operando em modo WAL (Write-Ahead Logging), garantindo concorrência rápida e integridade.
 
@@ -184,13 +232,15 @@ Toda a modelagem do diagrama de classes foi espelhada em entidades do EF Core, c
   },
   {
     id: 'jev-porque',
-    label: 'IA · Por que o Jev',
-    view: 'top',
+    label: 'Integração de IA · JEV',
+    icons: ['message-square', 'brain', 'shield-check'],
     html: `
-      <div class="page page--split">
+      <div class="page page--stack">
+        <h2 class="page-h">Integração de IA · <em class="hl">JEV</em></h2>
+        <div class="page--split">
         <section>
           <p class="k ink-red">LLM de chat</p>
-          <h2>Prompt-and-parse</h2>
+          <h3>Prompt-and-parse</h3>
           <ul>
             <li>Gera parágrafos e "conversa".</li>
             <li>JSON frágil: pode quebrar ou inventar justificativas.</li>
@@ -199,13 +249,14 @@ Toda a modelagem do diagrama de classes foi espelhada em entidades do EF Core, c
         </section>
         <section>
           <p class="k ink-green">Jev · TypeSafe</p>
-          <h2>Decisão tipada</h2>
+          <h3>Decisão tipada</h3>
           <ul>
             <li>Modelo <i>System One</i>: rápido e determinístico.</li>
             <li>Responde perguntas com dados tipados e <b>confiança</b>.</li>
             <li>Primitiva <code>score</code>: posição ponderada numa escala ordenada.</li>
           </ul>
         </section>
+        </div>
       </div>`,
     notes: `Professor, quando decidimos integrar inteligência artificial para avaliar o texto do currículo, nossa maior preocupação arquitetural foi não cair na fragilidade dos LLMs tradicionais.
 
@@ -215,12 +266,11 @@ Por isso adotamos o Jev, desenvolvido pela TypeSafe e disponibilizado pelo OpenR
   },
   {
     id: 'jev-como',
-    label: 'IA · Como o Jev decide',
-    view: 'top',
+    label: 'Motor com 6 dimensões',
+    icons: ['cpu', 'radar', 'hexagon'],
     html: `
       <div class="page">
-        <p class="k">OpenRouter · Decisions API</p>
-        <h2>1 chamada, 6 perguntas</h2>
+        <h2>Motor com <em class="hl">6 dimensões</em></h2>
         <ul>
           <li><b>Estado:</b> texto do perfil enviado como dado <i>não confiável</i>, separado da rubrica.</li>
           <li><b>Perguntas:</b> uma por dimensão, cada uma com instruções e critérios de nível 0–4.</li>
@@ -239,12 +289,11 @@ E como o cliente é injetado por uma interface, o IJevClient, trocar o provedor 
   },
   {
     id: 'rubrica',
-    label: 'Rubrica 6D & score',
-    view: 'top',
+    label: 'Sistema de notas e rank',
+    icons: ['calculator', 'gauge', 'medal'],
     html: `
       <div class="page">
-        <p class="k">Rubrica linkedin-profile-v1.0.0 · fórmula equal-six-v1.0.0</p>
-        <h2>Score 100% determinístico</h2>
+        <h2>Sistema de <em class="hl">notas e rank</em></h2>
         <table class="rubric">
           <tr><td><code>POS</code></td><td>Posicionamento profissional</td></tr>
           <tr><td><code>APR</code></td><td>Apresentação pessoal (seção Sobre)</td></tr>
@@ -255,6 +304,7 @@ E como o cliente é injetado por uma interface, o IJevClient, trocar o provedor 
         </table>
         <p class="formula"><code>score = round( média(n₁…n₆) × 25 )</code> <span>cada nota 0–4 · peso 1/6</span></p>
         <p class="mono-line">Severidade: <span class="pill pill--red">crit &lt; 1,5</span> <span class="pill pill--amber">warn &lt; 2,5</span> <span class="pill pill--green">ok</span></p>
+        <p class="mono-line">Conceito: <code>S ≥ 95</code> <code>A ≥ 85</code> <code>B+ ≥ 70</code> <code>B ≥ 60</code> <code>C+ ≥ 50</code> <code>C ≥ 40</code> <code>D</code></p>
       </div>`,
     notes: `Um dos maiores cuidados deste projeto foi garantir que a pontuação não fosse uma alucinação de IA.
 
@@ -262,16 +312,16 @@ A IA atua exclusivamente como extratora de evidências a partir do texto bruto. 
 
 Avaliamos 6 dimensões fixas com pesos iguais de 1/6. Cada dimensão recebe uma nota de 0 a 4; o back-end tira a média e multiplica por 25, gerando um score auditável de 0 a 100. Por exemplo: notas 3, 2, 4, 1, 3 e 2 somam 15, média 2,5, score 63.
 
-Cada dimensão ainda recebe uma severidade: crítica abaixo de 1,5, atenção abaixo de 2,5. Se qualquer dimensão faltar, o score não é inventado: fica "não disponível".`,
+Cada dimensão ainda recebe uma severidade: crítica abaixo de 1,5, atenção abaixo de 2,5. E o score vira um conceito, como um rank: S a partir de 95, A a partir de 85, depois B+, B, C+, C e D; os 63 do exemplo são um B. Se qualquer dimensão faltar, o score não é inventado: fica "não disponível".`,
   },
   {
     id: 'demo',
-    label: 'Demonstração',
-    view: 'three4',
+    label: 'Demonstração prática',
+    icons: ['monitor-play', 'mouse-pointer-click', 'globe'],
+    media: 'screenshot do sistema',
     html: `
       <div class="free free--demo">
-        <p class="k">Demonstração prática</p>
-        <h2>Ao vivo</h2>
+        <h2><em class="hl">Demonstração</em> prática</h2>
         <a class="demo-url" href="${CONFIG.demoUrl}" target="_blank" rel="noopener">${CONFIG.demoUrl.replace(/^https?:\/\//, '')}</a>
         <ol class="demo-steps">
           <li>Login e envio do perfil em texto</li>
@@ -283,44 +333,44 @@ Cada dimensão ainda recebe uma severidade: crítica abaixo de 1,5, atenção ab
 
 Vou colar um currículo de exemplo, com experiências e projetos, e solicitar a análise. Observem que a API processa o texto, aciona o motor determinístico e retorna o score global com as 6 notas dimensionadas e os apontamentos de melhoria.
 
-Aqui na indicação posso marcar como "Aceita", disparando o endpoint PATCH do TP4. E, ao navegar para o Histórico, o snapshot do objetivo original está congelado e preservado.`,
+Na Leitura da análise, cada indicação pode ser marcada como "Aceita" ou "Dispensada", que é o acompanhamento do CR-02 do TP4. E, ao navegar para o Histórico, o snapshot do objetivo original está congelado e preservado.`,
   },
   {
     id: 'qualidade',
-    label: 'Qualidade & testes',
-    view: 'top',
+    label: 'Cobertura de testes',
+    icons: ['flask-conical', 'circle-check-big', 'bug'],
     html: `
       <div class="page">
-        <p class="k">Qualidade</p>
-        <h2>231 casos de teste automatizados</h2>
+        <h2>Cobertura de <em class="hl">testes</em></h2>
         <table class="tests">
-          <tr><td>96</td><td>Unitários (xUnit) · cálculo das 6 dimensões, snapshot, rubrica</td></tr>
-          <tr><td>25</td><td>Integração · contratos da API, CSRF, fluxos do TP4</td></tr>
-          <tr><td>109</td><td>Auditoria · ciclo de vida da análise, idempotência, fencing</td></tr>
-          <tr><td>1</td><td>Smoke com o Jev real</td></tr>
+          <tr><td>98</td><td>Unitários (xUnit) · rubrica, score, conceito, snapshot</td></tr>
+          <tr><td>55</td><td>Web · Razor Pages, antiforgery, isolamento entre usuários</td></tr>
+          <tr><td>42</td><td>IA · cliente Jev, falhas do provedor, <i>prompt injection</i></td></tr>
+          <tr><td>19</td><td>API · contratos REST e códigos de erro</td></tr>
+          <tr><td>12</td><td>Integração · SQLite, idempotência, fluxos do TP4</td></tr>
         </table>
-        <p class="mono-line">+ 2 roteiros E2E Playwright cobrindo 10 cenários do usuário</p>
+        <p class="mono-line">226 testes .NET aprovados · + 7 cenários E2E Playwright (Chromium) · 0 defeitos pendentes</p>
       </div>`,
     notes: `Como preconizado na disciplina, software de qualidade exige validação contínua.
 
-Criamos uma suíte com 231 casos de teste automatizados: 96 unitários em xUnit, 25 de integração cobrindo os contratos da API, 109 de auditoria cobrindo o ciclo de vida da análise e a idempotência, e um smoke test contra o Jev real. Além disso, 2 roteiros E2E com Playwright cobrem 10 cenários do fluxo real do usuário.
+Criamos uma suíte com 226 testes automatizados em .NET, divididos em cinco projetos: 98 unitários, 55 da camada web com as Razor Pages, 42 da integração com IA, 19 dos contratos da API e 12 de integração com o banco. Todos passam, sem defeitos pendentes. Além disso, 7 cenários E2E com Playwright no Chromium percorrem o fluxo real do usuário, do cadastro à exclusão da conta, com um mock HTTPS da IA para não gerar chamadas pagas.
 
 Essa postura de engenharia nos deu segurança para refatorar o código do CSV para o SQLite sem quebrar nenhuma regra contratual do TP1.`,
   },
   {
     id: 'conclusao',
     label: 'Conclusão',
-    view: 'overview',
+    icons: ['flag', 'rocket', 'handshake'],
+    kind: 'end',
     html: `
       <div class="free free--fim">
-        <p class="k">Conclusão & evolução do semestre</p>
-        <h2>Do requisito ao back-end testado</h2>
+        <h2>Do requisito ao back-end <em class="hl">testado</em></h2>
         <ol class="timeline">
           <li><code>TP1</code> 11 RFs e escopo em C#</li>
           <li><code>TP2</code> Casos de uso UC01–UC08</li>
           <li><code>TP3</code> 12 classes e CSV</li>
           <li><code>TP4</code> CR-01 / CR-02 e sequência</li>
-          <li><code>TP5</code> .NET 10 · API REST · SQLite WAL · 231 testes</li>
+          <li><code>TP5</code> .NET 10 · Razor + API · SQLite WAL · 226 testes</li>
         </ol>
         <p class="thanks">Obrigado. Arguição técnica.</p>
       </div>`,

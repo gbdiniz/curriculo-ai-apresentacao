@@ -3,6 +3,7 @@ export const PALETTE = {
   paper: '#f6f4ef',
   card: '#fffdf8',
   ink: '#1c2430',
+  primary: '#ff3d00', // cor primária do Curriculo.ai (signal orange, bg-signal/text-signal)
   line: '#d5d0c6',
   green: '#1f4e46',
   greenSoft: '#e7f2ec',

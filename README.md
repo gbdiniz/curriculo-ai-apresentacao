@@ -33,24 +33,29 @@ dela também avançam os slides. O cronômetro começa no primeiro avanço a par
 
 ## Conceito
 
-- **Documento-mundo:** uma mesa de trabalho contínua (cinza fosco). Cada slide é um arranjo de papéis
-  num ponto da mesa e a câmera viaja entre eles. Na conclusão, ela recua e mostra a mesa inteira como linha do tempo.
-- **Câmera mista:** vista de cima nos slides de conteúdo; perspectiva 3/4 na capa e na demo.
-- **Texto híbrido:** o conteúdo é HTML real "impresso" sobre a folha-âncora de cada cena via homografia
-  CSS (`matrix3d`), acompanhando a folha em 3D. Os objetos são 100% procedurais (sem modelos externos).
-- **Paleta:** papel `#f6f4ef`, tinta `#1c2430`, verde `#1f4e46` (ok), âmbar (warn), vermelho carimbo (crit).
-  Tipografia IBM Plex Sans + Mono.
-- **Números:** apenas os verificáveis no repositório: 231 casos de teste (96 unit + 25 integração + 109 auditoria + 1 smoke,
-  commit `b30178d`), 2 roteiros E2E Playwright cobrindo 10 cenários, 20 endpoints REST, contrato OpenAPI.
+- **Plano 2D contínuo:** um único "papel" off-white com grão. Cada slide é uma região de 1600 × 900
+  nesse plano (grade em serpentina, 5 colunas) e a câmera recua, desliza e aproxima entre eles (DOM + GSAP).
+- **Capa 3D:** o único WebGL. Título CURRICULO/AI em letras 3D (Oswald 700) e a cabeça do robô do sistema
+  (`public/models/robo.glb`) no canto inferior direito, só em idle, olhando na direção do mouse.
+- **Slides de conteúdo:** títulos em Oswald (palavra principal em `<em class="hl">`, na cor primária), texto em
+  IBM Plex e um quadro de imagem que alterna de lado. Para preencher, coloque
+  `public/images/<id-do-slide>.jpg|png|webp` (ids em `src/content.js`). Fotos da equipe em `public/team/`.
+- **Efeitos 3D (só CSS):** cada slide tem perspectiva própria, com texto e imagem em profundidades diferentes;
+  inclina levemente na direção do mouse (volta a ficar reto quando o mouse para), gira ao chegar e ao sair,
+  e os títulos têm extrusão cuja direção acompanha a inclinação. Ajustes em `TILT`/`SWING`/`PERSP` (`src/main.js`).
+- **Paleta:** papel `#f6f4ef`, tinta `#1c2430`, primária `#ff3d00` (signal orange do Curriculo.ai),
+  verde `#1f4e46` (ok), âmbar (warn), vermelho (crit).
+- **Números:** conferidos no repositório `Curriculo.ai` (branch `main`): 20 endpoints REST e rubrica `equal-six-v1.0.0`
+  no código; 226 testes .NET (98 unit + 55 web + 42 IA + 19 API + 12 integração) e 7 cenários E2E Playwright segundo
+  `docs/quality/FINAL-TEST-RESULTS.md` (2026-11-27), já que a pasta `tests/` saiu do repositório.
 
 ## Estrutura
 
 ```
-src/content.js    textos dos 13 slides + roteiros "Falar"
-src/scenes.js     as cenas procedurais de cada slide
-src/world.js      renderer, mesa, luz, poses de câmera
-src/overlay.js    homografia que cola o HTML na folha 3D
-src/main.js       navegação, transições, loop
+src/content.js    textos dos 14 slides, equipe e roteiros "Falar"
+src/main.js       plano 2D, câmera, transições, navegação
+src/cover.js      capa 3D (título + robô)
+src/assets.js     carrega o robô (GLB) e a fonte do título 3D
 src/presenter.js  janela do apresentador
-public/diagrams/  diagramas UML reais copiados do repositório do sistema
-```
+src/legacy/       código da estética anterior (mesa 3D), fora do build
+public/diagrams/  diagramas UML reais copiados do repositório do sistema```

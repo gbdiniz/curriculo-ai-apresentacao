@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { PALETTE } from './lib/palette.js';
-import { deskTexture, setTextureRenderer } from './lib/textures.js';
+import { setTextureRenderer } from './lib/textures.js';
 
 const deg = THREE.MathUtils.degToRad;
 
@@ -9,7 +9,7 @@ export const SCENE_W = 16.4;
 export const SCENE_D = 9.4;
 const SPACING_X = 24;
 const SPACING_Z = 18;
-const COLS = 4;
+const COLS = 5;
 
 export function gridPosition(i) {
   const row = Math.floor(i / COLS);
@@ -35,11 +35,10 @@ export function createWorld(canvas) {
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.5, 400);
 
-  // Mesa
-  const dtex = deskTexture();
+  // Mesa: tampo liso (cor sólida, sem textura repetida)
   const desk = new THREE.Mesh(
     new THREE.PlaneGeometry(320, 320),
-    new THREE.MeshStandardMaterial({ color: PALETTE.desk, map: dtex, roughness: 0.96, metalness: 0 }),
+    new THREE.MeshStandardMaterial({ color: PALETTE.desk, roughness: 0.96, metalness: 0 }),
   );
   desk.rotation.x = -Math.PI / 2;
   desk.receiveShadow = true;
@@ -123,16 +122,27 @@ export function fitDistance(camera, w, d) {
 }
 
 // Vista de cima levemente inclinada, enquadrando a área da cena.
-export function topPose(camera, center) {
+// straight = câmera a 90° (perpendicular à mesa). Um desvio mínimo mantém o "topo da tela" = -Z no lookAt.
+export function topPose(camera, center, { straight = false } = {}) {
+  const tilt = straight ? 0.0005 : TOP_TILT;
   const dist = fitDistance(camera, SCENE_W, SCENE_D) * 1.02;
   const target = center.clone();
-  const pos = target.clone().add(new THREE.Vector3(0, Math.cos(TOP_TILT) * dist, Math.sin(TOP_TILT) * dist));
+  const pos = target.clone().add(new THREE.Vector3(0, Math.cos(tilt) * dist, Math.sin(tilt) * dist));
+  return { pos, target };
+}
+
+// Perspectiva frontal: câmera reta (azimute 0°), inclinada, enquadrando a área da cena.
+const PERSP_EL = deg(50);
+export function perspPose(camera, center) {
+  const dist = fitDistance(camera, SCENE_W, SCENE_D * Math.sin(PERSP_EL)) * 1.26;
+  const target = center.clone().add(new THREE.Vector3(0, 0, 0.35));
+  const pos = target.clone().add(new THREE.Vector3(0, Math.sin(PERSP_EL) * dist, Math.cos(PERSP_EL) * dist));
   return { pos, target };
 }
 
 // Perspectiva 3/4: azimute 0 = câmera vindo de +Z (de frente).
-export function orbitPose(center, { azimuth = -25, elevation = 36, distance = 22, offset = [0, 0] } = {}) {
-  const target = center.clone().add(new THREE.Vector3(offset[0], 0, offset[1]));
+export function orbitPose(center, { azimuth = -25, elevation = 36, distance = 22, offset = [0, 0], targetY = 0 } = {}) {
+  const target = center.clone().add(new THREE.Vector3(offset[0], targetY, offset[1]));
   const el = deg(elevation), az = deg(azimuth);
   const pos = target.clone().add(new THREE.Vector3(
     Math.sin(az) * Math.cos(el) * distance,
